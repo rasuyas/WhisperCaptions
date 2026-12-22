@@ -20,7 +20,7 @@ function toJSON(v) {
 function getSelectedAudioClips() {
   var seq = app.project.activeSequence;
   if (!seq) return toJSON({ error: "No active sequence." });
-  var out = [];
+  var out = [], seen = {};
   for (var t = 0; t < seq.audioTracks.numTracks; t++) {
     var tr = seq.audioTracks[t];
     for (var c = 0; c < tr.clips.numItems; c++) {
@@ -28,6 +28,15 @@ function getSelectedAudioClips() {
       if (clip.isSelected()) {
         var path = "";
         try { path = clip.projectItem.getMediaPath(); } catch (e) {}
+        // linked audio: one file with several streams gives one item per stream
+        var key = path + "|" + clip.start.seconds + "|" + clip.inPoint.seconds;
+        if (path && seen.hasOwnProperty(key)) continue;
+        seen[key] = true;
+        var speed = 1, reversed = false;
+        try { speed = clip.getSpeed(); reversed = clip.isSpeedReversed(); } catch (e2) {}
+        if (reversed || Math.abs(speed - 1) > 0.0001) {
+          return toJSON({ error: "Clip speed must be 100% and not reversed, or the captions drift: " + clip.name + ". Render it or reset its speed first." });
+        }
         out.push({
           track: t, name: clip.name, path: path,
           start: clip.start.seconds, end: clip.end.seconds,

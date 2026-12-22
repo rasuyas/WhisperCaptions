@@ -2,10 +2,38 @@
 import argparse
 import json
 import sys
+import wave
 
 
 def emit(obj):
     print(json.dumps(obj), flush=True)
+
+
+NO_SPACE_LANGS = {"zh", "ja", "th", "lo", "my", "yue"}    # same set as faster-whisper's tokenizer
+
+
+def join_pieces(words, language):
+    """A piece without a leading space continues the previous word ("3" + ".5"), except in languages written without spaces."""
+    out = []
+    for w in words:
+        text = w.word.strip()
+        if not text:
+            continue
+        if out and not w.word[0].isspace() and language not in NO_SPACE_LANGS:
+            out[-1]["w"] += text
+            out[-1]["e"] = w.end
+        else:
+            out.append({"w": text, "s": w.start, "e": w.end})
+    return out
+
+
+def read_wav(path):
+    """Read the panel's 16 kHz mono 16-bit WAV directly: faster-whisper 1.2.1's own reader breaks on PyAV 19."""
+    import numpy as np      # comes with faster-whisper
+    with wave.open(path, "rb") as f:
+        if (f.getframerate(), f.getnchannels(), f.getsampwidth()) != (16000, 1, 2):
+            raise ValueError("Expected 16 kHz mono 16-bit WAV: " + path)
+        return np.frombuffer(f.readframes(f.getnframes()), np.int16).astype(np.float32) / 32768
 
 
 def main():
@@ -31,7 +59,7 @@ def main():
 
     def transcribe_one(model, job, idx):
         segments, info = model.transcribe(
-            job["audio"],
+            read_wav(job["audio"]),
             language=lang,
             word_timestamps=args.words,
             vad_filter=args.vad,
@@ -43,7 +71,7 @@ def main():
         for seg in segments:
             item = {"start": seg.start, "end": seg.end, "text": seg.text.strip()}
             if args.words and seg.words:
-                item["words"] = [{"w": w.word.strip(), "s": w.start, "e": w.end} for w in seg.words if w.word.strip()]
+                item["words"] = join_pieces(seg.words, info.language)
             out.append(item)
             emit({"type": "progress", "index": idx, "pct": min(99, int(100 * seg.end / dur)) if dur else 0})
         with open(job["out"], "w", encoding="utf-8") as f:

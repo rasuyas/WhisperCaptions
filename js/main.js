@@ -5,6 +5,7 @@
 
   var outDir = path.join(os.tmpdir(), "WhisperCaptions");
   try { fs.mkdirSync(outDir); } catch (e) {}
+  var srtDir = path.join(os.homedir(), "WhisperCaptions");   // not temp: the Premiere project links to these files
 
   var state = { segments: [], raw: [], language: "", hasWords: false };   // raw = transcript before script correction
   var logEl = $("log");
@@ -161,6 +162,7 @@
       });
       flush();
     });
+    cues.sort(function (a, b) { return a.s - b.s; });   // overlapping clips interleave
     var i;
     for (i = 0; i < cues.length; i++) if (cues[i].e - cues[i].s < 0.1) cues[i].e = cues[i].s + 0.1;
     for (i = 0; i < cues.length - 1; i++) if (cues[i].e > cues[i + 1].s) cues[i].e = Math.max(cues[i].s + 0.02, cues[i + 1].s);
@@ -235,10 +237,11 @@
     saveSettings(); clearLog(); setProgress(0);
     switchTab("log");
     setMeta("Transcribing…", "");
-    state.segments = []; state.raw = []; state.hasWords = $("words").checked;
+    var segments = [], hasWords = $("words").checked;
     var ffmpeg = $("ffmpeg").value || "ffmpeg", python = $("python").value || "python";
     var script = path.join(extPath(), "python", "transcribe.py");
     log("Reading selected clips...");
+    $("btnTranscribe").disabled = true;
     return evalScript("getSelectedAudioClips()").then(function (res) {
       var data;
       try { data = JSON.parse(res); } catch (e) { throw new Error(res); }
@@ -266,7 +269,7 @@
         fs.writeFileSync(jobsFile, JSON.stringify(jobs), "utf8");
         log("Transcribing " + clips.length + " clip(s)...");
         var pyArgs = [script, jobsFile, "--model", $("model").value, "--language", $("lang").value, "--device", $("device").value];
-        if ($("words").checked) pyArgs.push("--words");
+        if (hasWords) pyArgs.push("--words");
         if ($("vad").checked) pyArgs.push("--vad");
         var pyErr = "";
         return runProc(python, pyArgs, function (line) {
@@ -286,15 +289,16 @@
             result.segments.forEach(function (seg) {
               seg.start += clip.start; seg.end += clip.start;
               if (seg.words) seg.words.forEach(function (w) { w.s += clip.start; w.e += clip.start; });
-              state.segments.push(seg);
+              segments.push(seg);
             });
           });
+          segments.sort(function (a, b) { return a.start - b.start; });
         });
       });
     }).then(function () {
       cleanupJobs();
       setProgress(1);
-      state.raw = clone(state.segments);
+      state.segments = segments; state.raw = clone(segments); state.hasWords = hasWords;
       return applyScript(true).then(function () {
         log("Done. Adjust the sliders, then create the captions.");
         switchTab("preview");
@@ -304,7 +308,7 @@
       log("ERROR: " + (e.message || e));
       setMeta("Error", "is-err");
       switchTab("log");
-    });
+    }).then(function () { $("btnTranscribe").disabled = false; });
   }
 
   // ---------- script correction ----------
@@ -325,34 +329,45 @@
     wrap.setAttribute("aria-hidden", "false");
     wrap.classList.add("is-open");
   }
+  var scriptRun = 0, scriptDone = Promise.resolve();   // newest run number, and the promise of the newest run
+  function fixesDone() {
+    var p = scriptDone;
+    return p.then(function () { return p === scriptDone ? undefined : fixesDone(); });
+  }
   // Always starts from the untouched transcript (state.raw), so changing the script or strictness is safe to redo.
   function applyScript(auto) {
     if (!state.raw.length) { if (!auto) setFix("Transcribe first.", []); return Promise.resolve(); }
-    var script = $("script").value.trim();
+    var run = ++scriptRun, script = $("script").value.trim();
     if (!script) { state.segments = clone(state.raw); setFix("", []); showPreview(); return Promise.resolve(); }
-    var inF = path.join(outDir, "script_in.json"), outF = path.join(outDir, "script_out.json");
+    var inF = path.join(outDir, "script_in" + run + ".json"), outF = path.join(outDir, "script_out" + run + ".json");
     setFix("Checking against script...", []);
-    return Promise.resolve().then(function () {
+    scriptDone = Promise.resolve().then(function () {
       fs.writeFileSync(inF, JSON.stringify({ segments: state.raw, script: script, mode: $("scriptMode").value }), "utf8");
       return runProc($("python").value || "python", [path.join(extPath(), "python", "script_fix.py"), inF, outF]);
     }).then(function (r) {
       if (r.code !== 0) throw new Error(r.err || ("Python exited with code " + r.code));
       var res = JSON.parse(fs.readFileSync(outF, "utf8"));
+      if (run !== scriptRun) return;
       state.segments = res.segments;
       setFix(res.fixes.length ? res.fixes.length + " correction(s) applied" : "No corrections needed", res.fixes);
       showPreview();
     }).catch(function (e) {
+      if (run !== scriptRun) return;
       state.segments = clone(state.raw);
       setFix("Script check failed: " + (e.message || e), []);
       showPreview();
+    }).then(function () {
+      [inF, outF].forEach(function (f) { try { fs.unlinkSync(f); } catch (e) {} });
     });
+    return scriptDone;
   }
 
   // ---------- output ----------
   function writeSrt() {
     var cues = buildCues(+$("maxWords").value, +$("maxChars").value);
     var stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
-    var file = path.join(outDir, "captions_" + stamp + ".srt");
+    try { fs.mkdirSync(srtDir); } catch (e) {}
+    var file = path.join(srtDir, "captions_" + stamp + ".srt");
     fs.writeFileSync(file, "\ufeff" + toSrt(cues), "utf8");
     if (state.hasWords) {
       var words = [];
@@ -373,16 +388,25 @@
   function createCaptions() {
     if (needTranscript()) return;
     saveSettings();
-    var r = writeSrt();
-    log("Saved " + r.count + " lines: " + r.file);
-    setMeta("Imported " + r.count, "is-ok");
-    evalScript("importCaptions(" + JSON.stringify(r.file) + ")").then(function (res) { log(res); });
+    fixesDone().then(function () {
+      var r = writeSrt();
+      log("Saved " + r.count + " lines: " + r.file);
+      setMeta("Importing…", "");
+      return evalScript("importCaptions(" + JSON.stringify(r.file) + ")").then(function (res) {
+        log(res);
+        if (/^OK/.test(res)) { setMeta("Imported " + r.count, "is-ok"); return; }
+        setMeta("Import failed", "is-err");
+        switchTab("log");
+      });
+    }).catch(function (e) { log("ERROR: " + (e.message || e)); setMeta("Error", "is-err"); });
   }
   function saveSrtOnly() {
     if (needTranscript()) return;
-    var r = writeSrt();
-    log("Saved " + r.count + " lines: " + r.file);
-    setMeta("Saved .srt", "is-ok");
+    fixesDone().then(function () {
+      var r = writeSrt();
+      log("Saved " + r.count + " lines: " + r.file);
+      setMeta("Saved .srt", "is-ok");
+    }).catch(function (e) { log("ERROR: " + (e.message || e)); setMeta("Error", "is-err"); });
   }
 
   loadSettings(); loadScript(); syncModeSeg(); refreshLabels();

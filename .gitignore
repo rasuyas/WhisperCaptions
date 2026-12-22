@@ -1,2 +1,4 @@
 prototypes/
 __pycache__/
+AUDIT.md
+tests/

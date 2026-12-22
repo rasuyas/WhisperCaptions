@@ -8,7 +8,7 @@ A Premiere Pro panel that transcribes the selected audio clips locally with [fas
 
 ## Requirements
 
-- Premiere Pro 14.0 or later (developed on Windows)
+- Premiere Pro 15.0 or later (developed on Windows)
 - Python with faster-whisper: `pip install faster-whisper`
 - ffmpeg
 
