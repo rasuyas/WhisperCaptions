@@ -16,6 +16,8 @@ If Python or ffmpeg is not on your PATH, set its location with the gear button i
 
 ## Install (Windows)
 
+Download or clone this repo and double-click `install.bat`. It does steps 1 and 2 below and installs faster-whisper. To do it by hand:
+
 1. Clone or copy this repo to `%APPDATA%\Adobe\CEP\extensions\WhisperCaptions`.
 2. The panel is unsigned, so allow unsigned CEP extensions. This applies to every CEP extension, not only this one. In PowerShell:
 
