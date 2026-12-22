@@ -79,7 +79,7 @@ def main():
         return info
 
     attempts = []
-    if args.device in ("auto", "cuda"):
+    if args.device == "cuda" or (args.device == "auto" and sys.platform != "darwin"):   # no CUDA on macOS
         attempts.append(("cuda", "float16"))
     if args.device in ("auto", "cpu"):
         attempts.append(("cpu", "int8"))

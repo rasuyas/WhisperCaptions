@@ -7,6 +7,13 @@
   try { fs.mkdirSync(outDir); } catch (e) {}
   var srtDir = path.join(os.homedir(), "WhisperCaptions");   // not temp: the Premiere project links to these files
 
+  var mac = process.platform === "darwin";
+  // apps opened from Finder get a bare PATH without Homebrew or python.org, where ffmpeg and python3 live
+  if (mac) process.env.PATH = "/opt/homebrew/bin:/usr/local/bin:" + process.env.PATH;
+  var venvPython = path.join(os.homedir(), "Library", "Application Support", "WhisperCaptions", "venv", "bin", "python");   // made by install.command
+  // otherwise Premiere takes Cmd+A/Z/X/C/V before the panel's text boxes see them (values are macOS key codes)
+  if (mac) window.__adobe_cep__.invokeSync("registerKeyEventsInterest", JSON.stringify([0, 6, 7, 8, 9].map(function (k) { return { keyCode: k, metaKey: true }; })));
+
   var state = { segments: [], raw: [] };   // raw = transcript before script correction
   var logEl = $("log");
   var panelMeta = $("panelMeta");
@@ -103,6 +110,12 @@
     var p = decodeURI(window.__adobe_cep__.getSystemPath("extension")).replace(/^file:\/\//, "");
     if (/^\/[A-Za-z]:/.test(p)) p = p.slice(1);
     return p;
+  }
+  function pythonCmd() {
+    var v = $("python").value;
+    if (v && v !== "python") return v;   // "python" is the field's default; macOS has no such command
+    if (!mac) return "python";
+    return fs.existsSync(venvPython) ? venvPython : "python3";
   }
   function runProc(cmd, args, onLine) {
     return new Promise(function (resolve, reject) {
@@ -238,7 +251,7 @@
     switchTab("log");
     setMeta("Transcribing…", "");
     var segments = [];
-    var ffmpeg = $("ffmpeg").value || "ffmpeg", python = $("python").value || "python";
+    var ffmpeg = $("ffmpeg").value || "ffmpeg", python = pythonCmd();
     var script = path.join(extPath(), "python", "transcribe.py");
     log("Reading selected clips...");
     $("btnTranscribe").disabled = true;
@@ -343,7 +356,7 @@
     setFix("Checking against script...", []);
     scriptDone = Promise.resolve().then(function () {
       fs.writeFileSync(inF, JSON.stringify({ segments: state.raw, script: script, mode: $("scriptMode").value }), "utf8");
-      return runProc($("python").value || "python", [path.join(extPath(), "python", "script_fix.py"), inF, outF]);
+      return runProc(pythonCmd(), [path.join(extPath(), "python", "script_fix.py"), inF, outF]);
     }).then(function (r) {
       if (r.code !== 0) throw new Error(r.err || ("Python exited with code " + r.code));
       var res = JSON.parse(fs.readFileSync(outF, "utf8"));

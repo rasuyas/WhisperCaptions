@@ -8,15 +8,15 @@ A Premiere Pro panel that transcribes the selected audio clips locally with [fas
 
 ## Requirements
 
-- Premiere Pro 15.0 or later (developed on Windows)
-- Python with faster-whisper: `pip install faster-whisper`
+- Premiere Pro 15.0 or later, on Windows or macOS (developed on Windows)
+- Python 3 with faster-whisper (both installers install faster-whisper for you)
 - ffmpeg
 
-If Python or ffmpeg is not on your PATH, set its location with the gear button in the panel. The Whisper model is downloaded the first time it is used.
+If the panel cannot find Python or ffmpeg, set its location with the gear button in the panel. The Whisper model is downloaded the first time it is used.
 
 ## Install (Windows)
 
-Download or clone this repo and double-click `install.bat`. It does steps 1 and 2 below and installs faster-whisper. To do it by hand:
+Download the source from the [latest release](https://github.com/rasuyas/WhisperCaptions/releases/latest) (or clone this repo) and double-click `install.bat`. It does steps 1 and 2 below and installs faster-whisper. To do it by hand:
 
 1. Clone or copy this repo to `%APPDATA%\Adobe\CEP\extensions\WhisperCaptions`.
 2. The panel is unsigned, so allow unsigned CEP extensions. This applies to every CEP extension, not only this one. In PowerShell:
@@ -26,6 +26,18 @@ Download or clone this repo and double-click `install.bat`. It does steps 1 and 
    ```
 
 3. Restart Premiere Pro and open **Window > Extensions > Whisper Captions**.
+
+## Install (macOS)
+
+Install Python 3 and ffmpeg first, for example with [Homebrew](https://brew.sh): `brew install python ffmpeg`. Then download the source from the [latest release](https://github.com/rasuyas/WhisperCaptions/releases/latest) (or clone this repo) and run this in Terminal from its folder:
+
+```sh
+bash install.command
+```
+
+It copies the panel to `~/Library/Application Support/Adobe/CEP/extensions/WhisperCaptions`, allows unsigned CEP extensions (for every CEP extension, not only this one), and installs faster-whisper into its own environment at `~/Library/Application Support/WhisperCaptions/venv`, which the panel uses by default. You can also double-click `install.command`; if macOS blocks it, allow it under **System Settings > Privacy & Security**.
+
+Restart Premiere Pro and open **Window > Extensions > Whisper Captions**. Transcription on a Mac runs on the CPU.
 
 ## Use
 
