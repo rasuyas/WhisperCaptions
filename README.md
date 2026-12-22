@@ -54,4 +54,4 @@ For a new release, set the version in `CSXS/manifest.xml` (twice) to the same nu
 
 ## License
 
-[MIT](LICENSE)
+[Apache License 2.0](LICENSE). Copyright 2026 Rasuyas.
