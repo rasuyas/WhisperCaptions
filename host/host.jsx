@@ -38,8 +38,8 @@ function getSelectedAudioClips() {
           return toJSON({ error: "Clip speed must be 100% and not reversed, or the captions drift: " + clip.name + ". Render it or reset its speed first." });
         }
         out.push({
-          track: t, name: clip.name, path: path,
-          start: clip.start.seconds, end: clip.end.seconds,
+          name: clip.name, path: path,
+          start: clip.start.seconds,
           inPt: clip.inPoint.seconds, outPt: clip.outPoint.seconds
         });
       }

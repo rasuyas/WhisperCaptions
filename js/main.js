@@ -7,7 +7,7 @@
   try { fs.mkdirSync(outDir); } catch (e) {}
   var srtDir = path.join(os.homedir(), "WhisperCaptions");   // not temp: the Premiere project links to these files
 
-  var state = { segments: [], raw: [], language: "", hasWords: false };   // raw = transcript before script correction
+  var state = { segments: [], raw: [] };   // raw = transcript before script correction
   var logEl = $("log");
   var panelMeta = $("panelMeta");
   function setMeta(msg, kind) {
@@ -237,7 +237,7 @@
     saveSettings(); clearLog(); setProgress(0);
     switchTab("log");
     setMeta("Transcribing…", "");
-    var segments = [], hasWords = $("words").checked;
+    var segments = [];
     var ffmpeg = $("ffmpeg").value || "ffmpeg", python = $("python").value || "python";
     var script = path.join(extPath(), "python", "transcribe.py");
     log("Reading selected clips...");
@@ -269,7 +269,7 @@
         fs.writeFileSync(jobsFile, JSON.stringify(jobs), "utf8");
         log("Transcribing " + clips.length + " clip(s)...");
         var pyArgs = [script, jobsFile, "--model", $("model").value, "--language", $("lang").value, "--device", $("device").value];
-        if (hasWords) pyArgs.push("--words");
+        if ($("words").checked) pyArgs.push("--words");
         if ($("vad").checked) pyArgs.push("--vad");
         var pyErr = "";
         return runProc(python, pyArgs, function (line) {
@@ -298,7 +298,7 @@
     }).then(function () {
       cleanupJobs();
       setProgress(1);
-      state.segments = segments; state.raw = clone(segments); state.hasWords = hasWords;
+      state.segments = segments; state.raw = clone(segments);
       return applyScript(true).then(function () {
         log("Done. Adjust the sliders, then create the captions.");
         switchTab("preview");
@@ -369,11 +369,6 @@
     try { fs.mkdirSync(srtDir); } catch (e) {}
     var file = path.join(srtDir, "captions_" + stamp + ".srt");
     fs.writeFileSync(file, "\ufeff" + toSrt(cues), "utf8");
-    if (state.hasWords) {
-      var words = [];
-      state.segments.forEach(function (s) { (s.words || []).forEach(function (w) { words.push(w); }); });
-      fs.writeFileSync(file.replace(/\.srt$/, ".words.json"), JSON.stringify(words, null, 1), "utf8");
-    }
     return { file: file, count: cues.length };
   }
   function needTranscript() {
