@@ -448,6 +448,49 @@
     }).catch(function (e) { log("ERROR: " + (e.message || e)); setMeta("Error", "is-err"); });
   }
 
+  // ---------- updates (from the latest GitHub release) ----------
+  var btnUpdate = $("btnUpdate");
+  function checkUpdate() {
+    if (fs.existsSync(path.join(extPath(), ".git"))) return Promise.resolve();   // a clone updates with git; do not overwrite work in it
+    return Promise.resolve().then(function () {
+      return fetch("https://api.github.com/repos/rasuyas/WhisperCaptions/releases/latest");
+    }).then(function (r) {
+      if (!r.ok) throw new Error("GitHub answered " + r.status);
+      return r.json();
+    }).then(function (rel) {
+      var current = /ExtensionBundleVersion="([^"]+)"/.exec(fs.readFileSync(path.join(extPath(), "CSXS", "manifest.xml"), "utf8"))[1];
+      var latest = rel.tag_name.replace(/^v/, "");
+      if (latest.localeCompare(current, "en", { numeric: true }) <= 0) return;
+      btnUpdate.textContent = "Update to " + latest;
+      btnUpdate.style.display = "";
+      btnUpdate.onclick = function () { return installUpdate(rel.tarball_url); };
+    }).catch(function (e) { log("Could not check for updates: " + (e.message || e)); });
+  }
+  function installUpdate(url) {
+    var file = path.join(outDir, "update.tar.gz");
+    // full path: Git's tar may come first on PATH, and it reads "C:" as a host name
+    var tar = mac ? "tar" : path.join(process.env.SystemRoot, "System32", "tar.exe");
+    function run(cmd, args) {
+      return runProc(cmd, args).then(function (r) { if (r.code !== 0) throw new Error(r.err || cmd + " exited with code " + r.code); });
+    }
+    var unpack = ["-xf", file, "-C", extPath(), "--strip-components=1"];
+    btnUpdate.disabled = true;
+    btnUpdate.textContent = "Updating…";
+    return run("curl", ["-fsSL", "-o", file, url]).then(function () {
+      return run(tar, ["--exclude", "*/CSXS/*"].concat(unpack));
+    }).then(function () {
+      return run(tar, unpack);   // the manifest holds the version, so it goes last: a failed update is offered again
+    }).then(function () {
+      btnUpdate.textContent = "Restart Premiere";
+      log("Updated. Restart Premiere Pro to use the new version.");
+    }).catch(function (e) {
+      btnUpdate.disabled = false;
+      btnUpdate.textContent = "Retry update";
+      log("ERROR: update failed: " + (e.message || e));
+      switchTab("log");
+    }).then(function () { try { fs.unlinkSync(file); } catch (e) {} });
+  }
+
   loadSettings(); loadScript(); syncModeSeg(); refreshLabels();
   ["maxWords", "maxChars"].forEach(function (id) {
     $(id).oninput = function () { refreshLabels(); showPreview(); };
@@ -468,4 +511,5 @@
   $("btnTranscribe").onclick = transcribe;
   $("btnCreate").onclick = createCaptions;
   $("btnSrt").onclick = saveSrtOnly;
+  checkUpdate();
 })();

@@ -40,6 +40,12 @@ It copies the panel to `~/Library/Application Support/Adobe/CEP/extensions/Whisp
 
 Restart Premiere Pro and open **Window > Extensions > Whisper Captions**. Transcription on a Mac runs on the CPU.
 
+## Update
+
+When a newer [release](https://github.com/rasuyas/WhisperCaptions/releases/latest) exists, an **Update** button appears at the top of the panel. Click it, then restart Premiere Pro. Version 1.0.1 and older have no button: install the new version once by hand. If you cloned the repo into the extensions folder, use `git pull` instead.
+
+For a new release, set the version in `CSXS/manifest.xml` (twice) to the same number as the release tag.
+
 ## Use
 
 1. Select the audio clips on the timeline and click **Transcribe selected clip(s)**.
