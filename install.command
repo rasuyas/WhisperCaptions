@@ -18,10 +18,22 @@ for v in 9 10 11 12; do
 done
 
 echo "Installing faster-whisper"
-# own environment: Homebrew's Python refuses a plain pip install; rebuild it only if its Python is gone
-{ "$VENV/bin/python" -c "" 2>/dev/null || python3 -m venv --clear "$VENV"; } &&
-  "$VENV/bin/python" -m pip install faster-whisper ||
-  echo "WARNING: could not install faster-whisper. Install Python 3, then run this again."
+# own environment: Homebrew's Python refuses a plain pip install; rebuild it only if it does not work
+whisper() { "$VENV/bin/python" -m pip install --only-binary=:all: faster-whisper && "$VENV/bin/python" -c "import faster_whisper"; }
+ok=
+[ -x "$VENV/bin/python" ] && whisper && ok=1
+# the newest Python often has no ready-made packages yet, so try each one that is installed
+for py in python3.14 python3.13 python3.12 python3.11 python3; do
+  [ -n "$ok" ] && break
+  command -v "$py" >/dev/null || continue
+  echo "Trying $("$py" --version)"
+  "$py" -m venv --clear "$VENV" && whisper && ok=1
+done
+if [ -z "$ok" ]; then
+  echo "ERROR: could not install faster-whisper (see the messages above)."
+  echo "Check your internet connection, run: brew install python@3.12   and then run this again."
+  failed
+fi
 
 command -v ffmpeg >/dev/null || echo "WARNING: ffmpeg was not found. Install it (brew install ffmpeg), or set its location in the panel's gear menu."
 

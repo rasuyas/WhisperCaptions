@@ -13,13 +13,14 @@ NO_SPACE_LANGS = {"zh", "ja", "th", "lo", "my", "yue"}    # same set as faster-w
 
 
 def join_pieces(words, language):
-    """A piece without a leading space continues the previous word ("3" + ".5"), except in languages written without spaces."""
+    """A piece without a leading space continues the previous word ("3" + ".5"), except in
+    languages written without spaces, where only Latin letters and digits are joined ("Pre" + "miere")."""
     out = []
     for w in words:
         text = w.word.strip()
         if not text:
             continue
-        if out and not w.word[0].isspace() and language not in NO_SPACE_LANGS:
+        if out and not w.word[0].isspace() and (language not in NO_SPACE_LANGS or (out[-1]["w"][-1] + text[0]).isascii()):
             out[-1]["w"] += text
             out[-1]["e"] = w.end
         else:
@@ -40,7 +41,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("jobs_json")  # JSON list of {"audio": path, "out": path}
     ap.add_argument("--model", default="large-v3-turbo")
-    ap.add_argument("--language", default="auto")   # auto | id | en
+    ap.add_argument("--language", default="auto")   # auto | id | en | ja | ms
     ap.add_argument("--device", default="auto")     # auto | cuda | cpu
     ap.add_argument("--words", action="store_true")
     ap.add_argument("--vad", action="store_true")
@@ -48,8 +49,10 @@ def main():
 
     try:
         from faster_whisper import WhisperModel
-    except ImportError:
-        emit({"type": "error", "message": "faster-whisper is not installed for this Python. Run: pip install faster-whisper"})
+    except ImportError as e:     # also raised when it is installed but one of its libraries does not load
+        fix = "Run install.command again" if sys.platform == "darwin" else 'Run: "%s" -m pip install faster-whisper' % sys.executable
+        emit({"type": "error", "message": "The panel's Python could not load faster-whisper.\nPython: %s\nReason: %s\n"
+              "%s, or choose the Python that has it with the gear button." % (sys.executable, e, fix)})
         sys.exit(2)
 
     with open(args.jobs_json, "r", encoding="utf-8") as f:

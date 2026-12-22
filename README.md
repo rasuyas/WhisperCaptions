@@ -2,6 +2,7 @@
 
 A Premiere Pro panel that transcribes the selected audio clips locally with [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and puts the result on a caption track.
 
+- Indonesian, English, Japanese and Malay in the language list; auto-detect covers the other Whisper languages
 - Adjust words and characters per line after transcribing, with a live preview
 - Paste the original script to fix typos and mis-heard words while keeping the timing
 - Create a caption track in the active sequence, or just save an SRT
@@ -29,7 +30,7 @@ Download the source from the [latest release](https://github.com/rasuyas/Whisper
 
 ## Install (macOS)
 
-Install Python 3 and ffmpeg first, for example with [Homebrew](https://brew.sh): `brew install python ffmpeg`. Then download the source from the [latest release](https://github.com/rasuyas/WhisperCaptions/releases/latest) (or clone this repo) and run this in Terminal from its folder:
+Install Python 3 and ffmpeg first, for example with [Homebrew](https://brew.sh): `brew install python@3.12 ffmpeg`. Then download the source from the [latest release](https://github.com/rasuyas/WhisperCaptions/releases/latest) (or clone this repo) and run this in Terminal from its folder:
 
 ```sh
 bash install.command
@@ -42,7 +43,7 @@ Restart Premiere Pro and open **Window > Extensions > Whisper Captions**. Transc
 ## Use
 
 1. Select the audio clips on the timeline and click **Transcribe selected clip(s)**.
-2. Adjust the line length. Optionally paste your script in the **Script** tab and click **Apply**.
+2. Adjust the line length. Optionally paste your script in the **Script** tab and click **Apply**. Japanese is compared character by character, so it needs **Normal** or **Loose**; **Careful** changes nothing there.
 3. Click **Create captions in sequence**, or **SRT** to only save the file. The Log tab shows where it was saved.
 
 ## License

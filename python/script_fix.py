@@ -10,6 +10,7 @@ Rules (all word-level, the transcript's timing is kept):
   * mis-heard   (normal/loose) a word that looks nothing like the script word but sits between
                 words that already match is replaced              ("video itu" -> "pintu itu",
                                                                    "lecet dari" -> "Legendary")
+Japanese has no spaces, so there every character counts as a word and only the mis-heard rule applies.
 Extra spoken words that the script does not contain are never deleted. Text that has no matching
 script text around it is never touched.
 """
@@ -21,6 +22,7 @@ from difflib import SequenceMatcher
 
 THRESHOLD = {"careful": 0.85, "normal": 0.7, "loose": 0.6}
 SHORT_WORD = 4          # words shorter than this need a closer match (ratio >= 0.8)
+WIDE = r"[\u3001-\u30ff\u3400-\u9fff\uff00-\uffef]"      # kana, kanji, full-width forms (same as WIDE in main.js)
 
 
 def norm(w):
@@ -57,9 +59,30 @@ def swap_words(old, script_toks):
     return cores
 
 
+def tokens(text):
+    """Split on spaces, and after every Japanese character (punctuation stays with the character before it)."""
+    return re.findall(WIDE + r"[^\w\s]*|(?:(?!" + WIDE + r")\S)+", text)
+
+
+def join(toks):
+    return re.sub("(?<=" + WIDE + ") | (?=" + WIDE + ")", "", " ".join(toks))
+
+
+def spread(toks, s, e):
+    """Divide the time s..e over the tokens by length."""
+    total = float(sum(len(t) for t in toks)) or 1.0
+    out, span = [], e - s
+    for t in toks:
+        d = span * len(t) / total
+        out.append({"w": t, "s": s, "e": s + d})
+        s += d
+    return out
+
+
 def script_tokens(script):
+    script = unicodedata.normalize("NFC", script)         # macOS text can store "\u304c" as two characters
     script = re.sub(r"[\u2014\u2013/]", " ", script)      # "word-word" with a long dash, or "obat/item" = two words
-    return [t for t in re.sub(r"\s+", " ", script).strip().split(" ") if t]
+    return tokens(script)
 
 
 def plan_edits(groups, script, mode):
@@ -130,9 +153,11 @@ def plan_edits(groups, script, mode):
             pi, pk = ib, kb
 
     if mode != "careful":
-        same_max, diff_max = (1, 2) if mode == "normal" else (3, 4)
-        need = 2        # matching words required on BOTH sides of a mis-heard word
         for i1, i2, j1, j2 in pending:
+            same_max, diff_max = (1, 2) if mode == "normal" else (3, 4)
+            need = 2        # matching words required on BOTH sides of a mis-heard word
+            if re.search(WIDE, "".join(cn[i1:i2] + sn[j1:j2])):     # characters: a Japanese word is about two
+                same_max, diff_max, need = same_max * 2, diff_max * 2, need * 2
             na, nb = i2 - i1, j2 - j1
             if na == nb:
                 if na > same_max:
@@ -164,34 +189,29 @@ def apply_to_segments(segments, script, mode):
     groups = []
     for seg in segments:
         if seg.get("words"):
+            seg["words"] = [x for w in seg["words"] for x in spread(tokens(w["w"]), w["s"], w["e"])]
             groups.append([w["w"] for w in seg["words"]])
         else:
-            groups.append([t for t in seg.get("text", "").split() if t])
+            groups.append(tokens(seg.get("text", "")))
     edits = plan_edits(groups, script, mode)
     fixes = []
     for g, t0, t1, new in sorted(edits, key=lambda e: (e[0], -e[1])):
         seg = segments[g]
         old_toks = groups[g][t0:t1]
         new_toks = swap_words(old_toks, new)
-        fixes.append({"segment": g + 1, "from": " ".join(old_toks), "to": " ".join(new_toks)})
+        fixes.append({"segment": g + 1, "from": join(old_toks), "to": join(new_toks)})
         if seg.get("words"):
             old = seg["words"][t0:t1]
             if len(new_toks) == len(old):
                 repl = [{"w": nt, "s": o["s"], "e": o["e"]} for nt, o in zip(new_toks, old)]
             else:                                   # re-spread the replaced span over the new words
-                s0, e1 = old[0]["s"], old[-1]["e"]
-                total = float(sum(len(t) for t in new_toks)) or 1.0
-                repl, t = [], s0
-                for nt in new_toks:
-                    d = (e1 - s0) * len(nt) / total
-                    repl.append({"w": nt, "s": t, "e": t + d})
-                    t += d
+                repl = spread(new_toks, old[0]["s"], old[-1]["e"])
             seg["words"][t0:t1] = repl
             groups[g][t0:t1] = new_toks
-            seg["text"] = " ".join(w["w"] for w in seg["words"])
+            seg["text"] = join(w["w"] for w in seg["words"])
         else:
             groups[g][t0:t1] = new_toks
-            seg["text"] = " ".join(groups[g])
+            seg["text"] = join(groups[g])
     fixes.sort(key=lambda f: f["segment"])
     return fixes
 

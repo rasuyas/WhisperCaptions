@@ -139,9 +139,40 @@
   }
 
   // ---------- line splitting (re-runs instantly when sliders move) ----------
+  var WIDE = /[\u3001-\u30ff\u3400-\u9fff\uff00-\uffef]/;   // kana, kanji, full-width forms: written without spaces
+  var NO_START = /[、。，．！？…・：；）」』】〕〉》〜～ー々ぁぃぅぇぉっゃゅょァィゥェォッャュョ!?,.:;)\]}"'”’%]/;   // may not begin a line
+  var NO_END = /[「『（【〔〈《(\[{“‘]/;   // may not end a line
+  // shortcut: Premiere 2021 (Chromium 74) has no Intl.Segmenter, so there each Japanese character counts as a word; drop when 2022 is the minimum
+  var segmenter = Intl.Segmenter && new Intl.Segmenter("ja", { granularity: "word" });
+
+  function addText(a, b) { return a + (!a || WIDE.test(a.slice(-1)) || WIDE.test(b.charAt(0)) ? "" : " ") + b; }
+
+  // Whisper's Japanese pieces are not words: put the text back together and cut it where a line may break
+  function splitWide(tokens) {
+    var text = "", times = [], out = [], pos = 0;
+    tokens.forEach(function (tk) {
+      var next = addText(text, tk.t), n = tk.t.length, d = (tk.e - tk.s) / n;
+      if (next.length > text.length + n) times.push(null);   // the space
+      for (var i = 0; i < n; i++) times.push({ s: tk.s + d * i, e: i === n - 1 ? tk.e : tk.s + d * (i + 1) });
+      text = next;
+    });
+    if (!WIDE.test(text)) return tokens;
+    var parts = segmenter ? Array.from(segmenter.segment(text), function (x) { return x.segment; }) : Array.from(text);
+    parts.forEach(function (p) {
+      var before = text.charAt(pos - 1), first = p.charAt(0), end = pos + p.length;
+      if (first !== " ") {
+        if (out.length && before !== " " && (NO_START.test(first) || NO_END.test(before) || !(WIDE.test(before) || WIDE.test(first)))) {
+          out[out.length - 1].t += p; out[out.length - 1].e = times[end - 1].e;
+        } else out.push({ t: p, s: times[pos].s, e: times[end - 1].e });
+      }
+      pos = end;
+    });
+    return out;
+  }
+
   function tokensOf(seg) {
     if (seg.words && seg.words.length) {
-      return seg.words.map(function (w) { return { t: w.w, s: w.s, e: w.e }; });
+      return splitWide(seg.words.map(function (w) { return { t: w.w, s: w.s, e: w.e }; }));
     }
     // no word timing: spread the segment time over words by character count
     var parts = seg.text.split(/\s+/).filter(Boolean), total = 0, i;
@@ -153,7 +184,7 @@
       out.push({ t: p, s: t, e: t + d });
       t += d;
     });
-    return out;
+    return splitWide(out);
   }
 
   function buildCues(maxW, maxC) {
@@ -166,7 +197,7 @@
         cur = []; curText = "";
       }
       tokensOf(seg).forEach(function (tk) {
-        var nextText = cur.length ? curText + " " + tk.t : tk.t;
+        var nextText = addText(curText, tk.t);
         if (cur.length && (cur.length + 1 > maxW || nextText.length > maxC)) {
           flush();
           nextText = tk.t;
