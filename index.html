@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Whisper Captions</title>
+<style>
+  :root {
+    --bg: #222222;
+    --bar: #1b1b1b;
+    --card: #282828;
+    --well: #161616;
+    --line: rgba(255, 255, 255, 0.08);
+    --line-hi: rgba(255, 255, 255, 0.14);
+    --text: #ececec;
+    --muted: #9e9e9e;
+    --dim: #6e6e6e;
+    --blue: #2680eb;
+    --blue-hi: #3b8ff2;
+    --blue-soft: rgba(38, 128, 235, 0.17);
+    --blue-text: #7bb9ff;
+    --ok: #33ab84;
+    --ok-text: #6cd4b1;
+    --err: #f29b9b;
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font: 11.5px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    position: relative;
+    overflow: hidden;
+  }
+
+  /* Custom thin scrollbars */
+  .scroll::-webkit-scrollbar { width: 4px; height: 4px; }
+  .scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 99px; }
+  .scroll::-webkit-scrollbar-track { background: transparent; }
+
+  /* Header */
+  .sp-head {
+    height: 30px;
+    flex-shrink: 0;
+    padding: 0 9px;
+    background: var(--bar);
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sp-title {
+    font-size: 11px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+  }
+  .sp-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--ok);
+    margin-right: 6px;
+    flex-shrink: 0;
+  }
+  .sp-paths-btn {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--dim);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 130ms var(--ease-out), background-color 130ms ease, color 130ms ease;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .sp-paths-btn:hover { background: rgba(255, 255, 255, 0.08); color: var(--text); }
+  }
+  .sp-paths-btn:active { transform: scale(0.92); }
+  .sp-paths-btn[aria-expanded="true"] { background: var(--blue-soft); color: var(--blue-text); }
+
+  /* Optional Python / ffmpeg popover (origin-aware from gear button) */
+  .paths-pop {
+    position: absolute;
+    top: 34px;
+    right: 8px;
+    width: 248px;
+    background: #2b2b2b;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 12px;
+    padding: 10px;
+    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.62);
+    transform-origin: top right;
+    transform: scale(0.95) translateY(-4px);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 170ms var(--ease-out), opacity 130ms var(--ease-out), visibility 0s linear 170ms;
+    z-index: 30;
+  }
+  .paths-pop.is-open {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition: transform 170ms var(--ease-out), opacity 130ms var(--ease-out), visibility 0s;
+  }
+  .paths-pop-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+  }
+  .paths-pop-title { font-size: 10.5px; font-weight: 600; color: var(--text); }
+  .paths-pop label { display: block; font-size: 9.5px; color: var(--muted); margin: 6px 0 2px; }
+  .paths-pop label:first-of-type { margin-top: 0; }
+  .paths-note { font-size: 9.5px; color: var(--dim); margin-top: 6px; line-height: 1.3; }
+
+  /* Form controls */
+  input[type="text"],
+  select,
+  textarea {
+    width: 100%;
+    background: var(--well);
+    color: var(--text);
+    border: 1px solid var(--line-hi);
+    outline: none;
+    font: 11px/1.25 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    transition: border-color 140ms ease;
+  }
+  input[type="text"],
+  select {
+    border-radius: 999px;
+    height: 24px;
+    padding: 0 9px;
+  }
+  select { padding-right: 6px; cursor: pointer; }
+  textarea {
+    border-radius: 9px;
+    padding: 6px 8px;
+    font: 10.5px/1.4 Consolas, "SF Mono", monospace;
+    resize: none;
+  }
+  input[type="text"]:focus,
+  select:focus,
+  textarea:focus { border-color: var(--blue); }
+
+  /* Native checkboxes styled as circular switches (preserves .checked & persistence) */
+  input[type="checkbox"].switch {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 24px;
+    height: 14px;
+    border-radius: 999px;
+    background: #3d3d3d;
+    border: 0;
+    margin: 0 5px 0 0;
+    padding: 0;
+    position: relative;
+    cursor: pointer;
+    flex-shrink: 0;
+    outline: none;
+    transition: background-color 150ms var(--ease-out);
+  }
+  input[type="checkbox"].switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #e2e2e2;
+    transition: transform 160ms var(--ease-out), background-color 140ms ease;
+  }
+  input[type="checkbox"].switch:checked { background: var(--blue); }
+  input[type="checkbox"].switch:checked::after { transform: translateX(10px); background: #fff; }
+  input[type="checkbox"].switch:focus-visible { box-shadow: 0 0 0 2px rgba(38, 128, 235, 0.5); }
+
+  /* Buttons */
+  .btn {
+    border: 1px solid transparent;
+    border-radius: 999px;
+    font: 600 11px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 130ms var(--ease-out), background-color 130ms ease, border-color 130ms ease;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn-primary {
+    background: var(--blue);
+    color: #fff;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .btn-primary:hover { background: var(--blue-hi); }
+  }
+  .btn-sec {
+    background: #313131;
+    border-color: var(--line-hi);
+    color: #e4e4e4;
+    font-weight: 500;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .btn-sec:hover { background: #3b3b3b; }
+  }
+
+  /* Upper always-visible controls */
+  .sp-controls {
+    flex-shrink: 0;
+    padding: 7px 9px;
+    border-bottom: 1px solid var(--line);
+  }
+  .sp-block + .sp-block { margin-top: 6px; }
+  .sp-lbl {
+    font-size: 9.5px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 2px;
+  }
+  .sp-grid2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-column-gap: 5px;
+  }
+  .sp-sw-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1px 2px 0;
+  }
+  .sp-sw {
+    display: inline-flex;
+    align-items: center;
+    font-size: 10.5px;
+    color: #d0d0d0;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  /* Progress bar */
+  .progress-track {
+    width: 100%;
+    height: 4px;
+    margin-top: 5px;
+    border-radius: 999px;
+    background: #3a3a3a;
+    overflow: hidden;
+  }
+  .progress-fill {
+    width: 100%;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #2680eb, #5caaff);
+    transform-origin: left center;
+    transform: scaleX(0);
+    transition: transform 200ms linear;
+  }
+
+  /* Ticked vivid blue sliders */
+  .sp-sl-card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 6px 8px;
+  }
+  .sp-sl-wrap { position: relative; }
+  .sp-ticks {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    top: 13px;
+    height: 3px;
+    display: flex;
+    justify-content: space-between;
+    pointer-events: none;
+  }
+  .sp-ticks span { width: 1px; height: 3px; background: rgba(255, 255, 255, 0.14); }
+  .val {
+    color: var(--blue-text);
+    font-weight: 700;
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  input[type="range"].b-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 16px;
+    background: transparent;
+    margin: 0;
+    cursor: pointer;
+    display: block;
+    position: relative;
+    z-index: 1;
+  }
+  input[type="range"].b-slider::-webkit-slider-runnable-track {
+    height: 5px;
+    border-radius: 999px;
+    background: linear-gradient(
+      to right,
+      #2680eb 0%,
+      #4096ff var(--pct, 40%),
+      #4d4d4d var(--pct, 40%),
+      #4d4d4d 100%
+    );
+    box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.45);
+  }
+  input[type="range"].b-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 13px;
+    height: 13px;
+    margin-top: -4px;
+    border-radius: 50%;
+    background: #fff;
+    border: 2px solid #2680eb;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+    transition: transform 120ms var(--ease-out), box-shadow 120ms ease;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    input[type="range"].b-slider:hover::-webkit-slider-thumb {
+      box-shadow: 0 0 0 3px rgba(38, 128, 235, 0.28), 0 1px 4px rgba(0, 0, 0, 0.55);
+    }
+  }
+  input[type="range"].b-slider:active::-webkit-slider-thumb {
+    transform: scale(1.12);
+    box-shadow: 0 0 0 4px rgba(38, 128, 235, 0.35), 0 1px 4px rgba(0, 0, 0, 0.55);
+  }
+
+  /* Lower pill tabs (zero layout jump) */
+  .sp-tabs-bar {
+    flex-shrink: 0;
+    padding: 6px 9px 5px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sp-tabs {
+    display: inline-flex;
+    background: var(--well);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 2px;
+  }
+  .sp-tab {
+    height: 20px;
+    padding: 0 9px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font: 500 10px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    cursor: pointer;
+    transition: background-color 130ms ease, color 130ms ease;
+  }
+  .sp-tab + .sp-tab { margin-left: 2px; }
+  .sp-tab[data-active] { background: var(--blue); color: #fff; }
+  .sp-tab-meta {
+    font-size: 9.5px;
+    color: var(--dim);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 135px;
+  }
+  .sp-tab-meta.is-ok { color: var(--ok-text); }
+  .sp-tab-meta.is-err { color: var(--err); }
+
+  /* Lower pane */
+  .sp-pane {
+    flex: 1;
+    min-height: 0;
+    margin: 0 9px 7px;
+    background: var(--well);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .tab-panel {
+    display: none;
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+  }
+  .tab-panel.is-active { display: flex; }
+
+  /* Preview cue rows */
+  .sp-cues { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 0; }
+  .sp-cue {
+    display: flex;
+    align-items: baseline;
+    padding: 3.5px 9px;
+    font-size: 10.5px;
+  }
+  .sp-cue-ts {
+    font: 9.5px/1 Consolas, "SF Mono", monospace;
+    color: var(--dim);
+    flex-shrink: 0;
+    margin-right: 7px;
+    font-variant-numeric: tabular-nums;
+  }
+  .sp-cue-txt {
+    color: #e4e4e4;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sp-empty {
+    padding: 18px 14px;
+    text-align: center;
+    font-size: 10.5px;
+    color: var(--dim);
+    line-height: 1.45;
+  }
+
+  /* Script panel inside tab */
+  .script-panel {
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+  .script-panel textarea { flex: 1; min-height: 54px; }
+  .script-actions {
+    display: flex;
+    align-items: center;
+    margin-top: 6px;
+  }
+  .script-actions > * + * { margin-left: 4px; }
+  .rc-seg {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    background: #101010;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 2px;
+    grid-column-gap: 2px;
+  }
+  .rc-seg button {
+    height: 20px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font: 500 10px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    cursor: pointer;
+    padding: 0;
+    transition: background-color 130ms ease, color 130ms ease;
+  }
+  .rc-seg button[data-active] { background: #333; color: #fff; }
+  .note {
+    color: var(--blue-text);
+    font-size: 10px;
+    margin-top: 5px;
+    min-height: 13px;
+    flex-shrink: 0;
+  }
+  .fix-log-wrap {
+    height: 0;
+    overflow: hidden;
+    opacity: 0;
+    transform: translateY(-4px);
+    visibility: hidden;
+    flex-shrink: 0;
+    transition: height 190ms var(--ease-out), opacity 160ms var(--ease-out), transform 160ms var(--ease-out), visibility 0s linear 190ms;
+  }
+  .fix-log-wrap.is-open {
+    height: 70px;
+    opacity: 1;
+    transform: translateY(0);
+    visibility: visible;
+    transition: height 190ms var(--ease-out), opacity 160ms var(--ease-out), transform 160ms var(--ease-out), visibility 0s;
+  }
+  #fixLog {
+    margin: 4px 0 0;
+    padding: 4px 7px;
+    height: 64px;
+    overflow: auto;
+    white-space: pre-wrap;
+    background: #101010;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font: 10px/1.45 Consolas, "SF Mono", monospace;
+    color: var(--muted);
+  }
+  .sr-only-select { display: none; }
+
+  /* Log panel */
+  #log {
+    margin: 0;
+    padding: 8px;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    white-space: pre-wrap;
+    font: 10px/1.5 Consolas, "SF Mono", monospace;
+    color: var(--muted);
+  }
+
+  /* Footer */
+  .sp-foot {
+    flex-shrink: 0;
+    padding: 7px 9px 8px;
+    background: var(--bar);
+    border-top: 1px solid var(--line);
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-column-gap: 5px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .btn, .sp-paths-btn, .paths-pop, input[type="checkbox"].switch,
+    input[type="checkbox"].switch::after, .progress-fill, .fix-log-wrap { transition: none; }
+    .btn:active, .sp-paths-btn:active { transform: none; }
+    .paths-pop { transform: none; }
+    .fix-log-wrap { transform: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="sp-head">
+    <div class="sp-title"><span class="sp-dot"></span>Whisper Captions</div>
+    <button type="button" class="sp-paths-btn" id="pathsBtn" aria-expanded="false" aria-controls="pathsPop" aria-label="Optional Python and ffmpeg paths" title="Optional Python / ffmpeg paths">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3"/>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 .99-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51.99H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+      </svg>
+    </button>
+  </header>
+
+  <!-- Hidden optional Python / ffmpeg paths -->
+  <div class="paths-pop" id="pathsPop" role="dialog" aria-label="Custom binary paths">
+    <div class="paths-pop-head">
+      <span class="paths-pop-title">Custom paths (optional)</span>
+      <button type="button" class="btn btn-sec" id="pathsClose" style="height:20px;padding:0 8px;font-size:9.5px;">Done</button>
+    </div>
+    <label for="python">Python (with faster-whisper installed)</label>
+    <input type="text" id="python" value="python">
+    <label for="ffmpeg">ffmpeg</label>
+    <input type="text" id="ffmpeg" value="ffmpeg">
+    <div class="paths-note">Leave as default unless Python or ffmpeg aren't in your system PATH.</div>
+  </div>
+
+  <!-- Always-visible primary controls -->
+  <div class="sp-controls">
+    <div class="sp-block">
+      <div class="sp-lbl"><label for="model">Model</label></div>
+      <input type="text" id="model" value="large-v3-turbo" title="Whisper model name or folder path of a CTranslate2 model">
+    </div>
+
+    <div class="sp-block sp-grid2">
+      <div>
+        <div class="sp-lbl"><label for="lang">Language</label></div>
+        <select id="lang">
+          <option value="auto">Auto-detect</option>
+          <option value="id">Indonesian</option>
+          <option value="en">English</option>
+        </select>
+      </div>
+      <div>
+        <div class="sp-lbl"><label for="device">Device</label></div>
+        <select id="device">
+          <option value="auto">Auto (GPU/CPU)</option>
+          <option value="cuda">GPU (CUDA)</option>
+          <option value="cpu">CPU</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="sp-block sp-sw-row">
+      <label class="sp-sw" title="More accurate line timing, slower">
+        <input type="checkbox" class="switch" id="words">Word timing
+      </label>
+      <label class="sp-sw" title="Reduces hallucinations on silence (VAD)">
+        <input type="checkbox" class="switch" id="vad" checked>Skip silence (VAD)
+      </label>
+    </div>
+
+    <div class="sp-block">
+      <button type="button" class="btn btn-primary" id="btnTranscribe" style="width:100%;height:29px;">1. Transcribe selected clip(s)</button>
+      <div class="progress-track" id="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="progress-fill" id="progFill"></div>
+      </div>
+    </div>
+
+    <div class="sp-block sp-sl-card">
+      <div class="sp-lbl">
+        <label for="maxWords">Max words per line</label>
+        <span class="val" id="mwVal"></span>
+      </div>
+      <div class="sp-sl-wrap">
+        <div class="sp-ticks" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+        <input type="range" class="b-slider" id="maxWords" min="1" max="15" value="6">
+      </div>
+      <div class="sp-lbl" style="margin-top:6px;">
+        <label for="maxChars">Max chars per line</label>
+        <span class="val" id="mcVal"></span>
+      </div>
+      <div class="sp-sl-wrap">
+        <div class="sp-ticks" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+        <input type="range" class="b-slider" id="maxChars" min="10" max="80" value="36">
+      </div>
+    </div>
+  </div>
+
+  <!-- Lower tabbed area (zero layout jump) -->
+  <div class="sp-tabs-bar">
+    <div class="sp-tabs" role="tablist" aria-label="Workspace views">
+      <button type="button" class="sp-tab" role="tab" data-tab="preview" aria-selected="true" data-active>Preview</button>
+      <button type="button" class="sp-tab" role="tab" data-tab="script" id="tabScript" aria-selected="false">Script</button>
+      <button type="button" class="sp-tab" role="tab" data-tab="log" aria-selected="false">Log</button>
+    </div>
+    <span class="sp-tab-meta" id="panelMeta">Ready</span>
+  </div>
+
+  <div class="sp-pane">
+    <section class="tab-panel is-active" id="panePreview" role="tabpanel">
+      <div class="sp-cues scroll" id="cueList">
+        <div class="sp-empty">Select audio clip(s) on the timeline and click <b>Transcribe</b> to preview caption lines.</div>
+      </div>
+    </section>
+
+    <section class="tab-panel" id="paneScript" role="tabpanel">
+      <div class="script-panel">
+        <textarea id="script" placeholder="Paste your original script here. Typos and mis-heard words are fixed while timing is kept."></textarea>
+        <div class="script-actions">
+          <select id="scriptMode" class="sr-only-select" aria-hidden="true">
+            <option value="careful">Careful</option>
+            <option value="normal" selected>Normal</option>
+            <option value="loose">Loose</option>
+          </select>
+          <div class="rc-seg" id="scriptModeSeg" role="radiogroup" aria-label="Strictness">
+            <button type="button" data-mode="careful" title="Spelling typos only">Careful</button>
+            <button type="button" data-mode="normal" data-active title="Typos + wrong words">Normal</button>
+            <button type="button" data-mode="loose" title="More aggressive">Loose</button>
+          </div>
+          <button type="button" class="btn btn-sec" id="btnScriptLoad" style="height:24px;padding:0 8px;font-size:9.5px;">.txt</button>
+          <button type="button" class="btn btn-sec" id="btnScriptClear" style="height:24px;padding:0 8px;font-size:9.5px;">Clear</button>
+          <button type="button" class="btn btn-primary" id="btnScriptApply" style="height:24px;padding:0 10px;font-size:10px;">Apply</button>
+        </div>
+        <div class="note" id="fixInfo"></div>
+        <div class="fix-log-wrap" id="fixLogWrap" aria-hidden="true"><pre id="fixLog" class="scroll"></pre></div>
+      </div>
+    </section>
+
+    <section class="tab-panel" id="paneLog" role="tabpanel">
+      <pre id="log" class="scroll"></pre>
+    </section>
+  </div>
+
+  <footer class="sp-foot">
+    <button type="button" class="btn btn-primary" id="btnCreate" style="height:30px;">2. Create captions in sequence</button>
+    <button type="button" class="btn btn-sec" id="btnSrt" style="height:30px;padding:0 13px;">SRT</button>
+  </footer>
+</div>
+
+<script src="js/main.js"></script>
+</body>
+</html>
