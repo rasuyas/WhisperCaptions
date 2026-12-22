@@ -30,3 +30,7 @@ If Python or ffmpeg is not on your PATH, set its location with the gear button i
 1. Select the audio clips on the timeline and click **Transcribe selected clip(s)**.
 2. Adjust the line length. Optionally paste your script in the **Script** tab and click **Apply**.
 3. Click **Create captions in sequence**, or **SRT** to only save the file. The Log tab shows where it was saved.
+
+## License
+
+[MIT](LICENSE)
